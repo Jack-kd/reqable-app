@@ -66,7 +66,7 @@ jobs:
             os: macos-latest
             asset: reqable-app-macos-arm64.dmg
           - platform: macos-x86_64
-            os: macos-13
+            os: macos-latest
             asset: reqable-app-macos-x86_64.dmg
           - platform: android-arm64
             os: ubuntu-latest
