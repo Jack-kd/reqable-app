@@ -35,15 +35,15 @@ jobs:
       - name: Resolve upstream release tag
         id: version
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          requested="${{ inputs.version }}"
+          requested="${{ github.event.inputs.version }}"
           if [ -n "$requested" ]; then
             tag="$requested"
           else
-            tag=$(curl -fsSL --retry 3 -H 'Accept: application/vnd.github+json' \
-              "https://api.github.com/repos/${UPSTREAM_REPO}/releases/latest" \
-              | python3 -c 'import sys,json;print(json.load(sys.stdin)["tag_name"])')
+            tag=$(gh release view --repo "$UPSTREAM_REPO" --json tagName --jq .tagName)
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "Resolved upstream version: $tag"
@@ -163,7 +163,7 @@ jobs:
   release:
     name: Publish release
     needs: [resolve, build]
-    if: startsWith(github.ref, 'refs/tags/') || inputs.publish_release == 'true'
+    if: startsWith(github.ref, 'refs/tags/') || github.event.inputs.publish_release == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Download all artifacts
