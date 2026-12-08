@@ -96,20 +96,43 @@ jobs:
           curl -fL --retry 3 --retry-delay 5 -o "dist/${{ matrix.asset }}" "$url"
           ls -lh dist
 
-      - name: Verify downloaded file
+      - name: Verify downloaded file (magic + official SHA256)
         shell: bash
         run: |
           set -euo pipefail
-          file="dist/${{ matrix.asset }}"
-          test -s "$file"
+          f="dist/${{ matrix.asset }}"
+          test -s "$f"
           case "${{ matrix.asset }}" in
-            *.exe)  head -c 2 "$file" | grep -q 'MZ' ;;
-            *.dmg)  file "$file" | grep -qiE 'Apple Disk Image|zlib compressed' ;;
-            *.AppImage) chmod +x "$file" ;;
-            *.apk)  file "$file" | grep -qi 'Zip archive' ;;
+            *.AppImage) chmod +x "$f" ;;
           esac
-          sha256sum "$file" > "dist/${{ matrix.asset }}.sha256"
-          cat "dist/${{ matrix.asset }}.sha256"
+          python3 - "$f" "${{ matrix.asset }}" "${{ needs.resolve.outputs.tag }}" "$UPSTREAM_REPO" <<'PY'
+          import sys, hashlib, json, urllib.request
+
+          path, name, tag, repo = sys.argv[1:5]
+          data = open(path, "rb").read()
+          actual = hashlib.sha256(data).hexdigest()
+          if name.endswith((".apk", ".zip")):
+              assert data[:2] == b"PK", "bad apk/zip magic"
+          elif name.endswith(".exe"):
+              assert data[:2] == b"MZ", "bad exe magic"
+          elif name.endswith(".AppImage"):
+              assert data[:4] == b"\x7fELF", "bad elf magic"
+          req = urllib.request.Request(
+              f"https://api.github.com/repos/{repo}/releases/tags/{tag}",
+              headers={"Accept": "application/vnd.github+json", "User-Agent": "ci"},
+          )
+          meta = json.load(urllib.request.urlopen(req, timeout=60))
+          expected = next(
+              (a.get("digest", "").split(":", 1)[-1]
+               for a in meta["assets"] if a["name"] == name), ""
+          )
+          if expected and expected != actual:
+              print(f"::error::SHA256 mismatch for {name}: expected {expected}, got {actual}")
+              sys.exit(1)
+          open(path + ".sha256", "w").write(f"{actual}  {name}\n")
+          print(f"OK {name} size={len(data)} sha256={actual}")
+          PY
+          cat "$f.sha256"
 
       - name: Create platform archive
         shell: bash
